@@ -423,7 +423,7 @@ export default function StudentConsultationsScreen() {
                           <p className="text-muted-foreground">{consultation.purpose}</p>
                           <div className="flex items-center text-sm text-muted-foreground">
                             <Clock className="w-4 h-4 mr-1" />
-                            {consultation.dateTime ? formatPhilippineDate(new Date(consultation.dateTime.replace(' ', 'T')), "PPP p") : "No date set"}
+                            {consultation.dateTime ? formatPhilippineDate(new Date(consultation.dateTime.replace(' ', 'T') + '+08:00'), "PPP p") : "No date set"}
                           </div>
                           {consultation.notes && (
                             <p className="text-sm text-muted-foreground mt-1">

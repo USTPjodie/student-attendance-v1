@@ -37,6 +37,8 @@ export { pool };
 export async function getConnection() {
   try {
     const connection = await pool.getConnection();
+    // Set the session timezone to Philippine time
+    await connection.query("SET time_zone = '+08:00'");
     return connection;
   } catch (error) {
     console.error('Failed to get database connection from pool:', error);

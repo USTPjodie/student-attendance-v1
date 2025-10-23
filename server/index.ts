@@ -55,17 +55,23 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  console.log("Starting server setup...");
+  console.log("NODE_ENV:", app.get("env"));
+  
+  // Register API routes FIRST
   const server = await registerRoutes(app);
+  console.log("Routes registered successfully");
 
-  // importantly only setup vite in development and before
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
+  // THEN serve static files and catch-all route
   if (app.get("env") === "development") {
+    console.log("Setting up development mode");
     await setupVite(app, server);
   } else {
+    console.log("Setting up production mode");
     serveStatic(app);
   }
 
+  // Error handling middleware should be last
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
@@ -84,4 +90,6 @@ app.use((req, res, next) => {
   }, () => {
     log(`serving on port ${port}`);
   });
+  
+  console.log("Server setup complete");
 })();

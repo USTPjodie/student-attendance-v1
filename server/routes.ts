@@ -1,10 +1,10 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { storage } from "./storage-fixed";
+import { storage } from "./storage";
 import { insertUserSchema, insertClassSchema, insertAttendanceSchema, insertConsultationSchema, type User, type Student } from "@shared/schema";
 import bcrypt from 'bcrypt';
 import { format } from 'date-fns';
-import { getConnection } from "./db-fixed";
+import { getConnection } from "./db";
 
 // Add type for user with student data
 interface UserWithStudent extends User {
@@ -14,9 +14,17 @@ interface UserWithStudent extends User {
 import { authenticateUser, getUserById } from './auth-service';
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  console.log("Registering routes...");
+  
   // Health check endpoint
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", timestamp: new Date().toISOString() });
+  });
+
+  // Test endpoint
+  app.get("/api/test", async (req, res) => {
+    console.log("Test endpoint hit");
+    res.json({ message: "Test endpoint working" });
   });
 
   // Authentication routes
@@ -206,6 +214,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Get attendance stats error:", error);
       res.status(500).json({ message: "Failed to fetch attendance stats" });
+    }
+  });
+
+  app.get("/api/student/attendance", async (req, res) => {
+    try {
+      const userId = (req as any).session?.userId;
+      if (!userId) {
+        return res.status(401).json({ message: "Not authenticated" });
+      }
+
+      const student = await storage.getStudentByUserId(userId);
+      if (!student) {
+        return res.status(404).json({ message: "Student not found" });
+      }
+
+      const records = await storage.getStudentAttendanceRecords(student.id);
+      res.json(records);
+    } catch (error) {
+      console.error("Get student attendance error:", error);
+      res.status(500).json({ message: "Failed to fetch student attendance" });
     }
   });
 
@@ -478,7 +506,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const { startTime, endTime } = req.body;
-      const slots = await storage.createConsultationSlots(userId, startTime, endTime);
+      
+      // Format datetime for MySQL with Philippine timezone
+      const formatMySQLDateTime = (date: Date): string => {
+        // Convert to Philippine time before formatting
+        const options: Intl.DateTimeFormatOptions = {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+          timeZone: 'Asia/Manila'
+        };
+        const formatter = new Intl.DateTimeFormat('sv-SE', options); // sv-SE uses ISO format
+        return formatter.format(date);
+      };
+      
+      // Create the slot in the DB with proper timezone formatting
+      const slots = await storage.createConsultationSlots(
+        userId, 
+        formatMySQLDateTime(new Date(startTime)),
+        formatMySQLDateTime(new Date(endTime))
+      );
       res.status(201).json(slots);
     } catch (error) {
       console.error("Create slots error:", error);
@@ -710,6 +761,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get student records (attendance data)
+  app.get("/api/student-records/:studentId", async (req, res) => {
+    console.log("Student records endpoint hit with studentId:", req.params.studentId);
+    try {
+      const { studentId } = req.params;
+      
+      // Get student attendance records
+      const attendanceRecords = await storage.getStudentAttendanceRecords(Number(studentId));
+      
+      // Calculate attendance statistics
+      const totalClasses = attendanceRecords.length;
+      const presentClasses = attendanceRecords.filter((record: any) => record.status === 'present').length;
+      const absentClasses = attendanceRecords.filter((record: any) => record.status === 'absent').length;
+      const lateClasses = attendanceRecords.filter((record: any) => record.status === 'late').length;
+      
+      const attendanceRate = totalClasses > 0 ? (presentClasses / totalClasses) * 100 : 0;
+      
+      console.log("Returning student records for studentId:", studentId);
+      res.json({
+        attendanceRecords,
+        statistics: {
+          totalClasses,
+          presentClasses,
+          absentClasses,
+          lateClasses,
+          attendanceRate
+        }
+      });
+    } catch (error) {
+      console.error("Get student records error:", error);
+      res.status(500).json({ message: "Failed to fetch student records" });
+    }
+  });
+
+  console.log("All routes registered");
   const httpServer = createServer(app);
   return httpServer;
 }

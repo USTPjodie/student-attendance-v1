@@ -68,6 +68,14 @@ interface StudentClass {
   description: string;
 }
 
+interface AttendanceRecord {
+  id: number;
+  studentId: number;
+  classId: number;
+  date: string;
+  present: boolean;
+}
+
 export default function StudentDashboard() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -98,7 +106,7 @@ export default function StudentDashboard() {
     queryKey: ["/api/consultations"],
   });
 
-  const { data: updateStatusMutation } = useMutation({
+  const updateStatusMutation = useMutation({
     mutationFn: (data: { id: string; status: string }) =>
       fetch(`/api/consultations/${data.id}/status`, {
         method: "PUT",
@@ -127,13 +135,18 @@ export default function StudentDashboard() {
     },
   });
 
-  // Mock student classes with attendance data
-  const mockAttendanceData: MockAttendanceData = {
-    1: { attendanceRate: 95, present: 19, total: 20 },
-    2: { attendanceRate: 88, present: 15, total: 17 },
-    3: { attendanceRate: 75, present: 12, total: 16 },
-    4: { attendanceRate: 82, present: 14, total: 17 },
-  };
+  const { data: studentAttendance } = useQuery<AttendanceRecord[]>({
+    queryKey: ["/api/student/attendance"],
+    queryFn: async () => {
+      const response = await fetch("/api/student/attendance");
+      if (!response.ok) {
+        throw new Error("Failed to fetch attendance records");
+      }
+      return response.json();
+    },
+  });
+
+  // Removed mock data as we're now using real data from the database
 
   const studentInitials = user ? `${user.firstName[0]}${user.lastName[0]}` : "ST";
 
@@ -198,7 +211,7 @@ export default function StudentDashboard() {
                 </span>
               </div>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() => logoutMutation.mutate()}
                 disabled={logoutMutation.isPending}
@@ -229,7 +242,7 @@ export default function StudentDashboard() {
                 <div>
                   <p className="text-sm font-medium text-slate-600">Overall Attendance</p>
                   <p className="text-3xl font-bold text-green-600">
-                    {stats?.attendanceRate || "92.5"}%
+                    {stats?.attendanceRate || "0"}%
                   </p>
                 </div>
                 <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
@@ -303,40 +316,57 @@ export default function StudentDashboard() {
                 <div>
                   <h3 className="text-lg font-semibold text-slate-900 mb-6">Class Attendance</h3>
                   <div className="space-y-4">
-                    {studentClasses.map((cls: StudentClass) => (
-                      <div key={cls.id} className="border border-slate-200 rounded-lg p-4">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-4">
-                            <div className="w-12 h-12 bg-ustp-navy rounded-lg flex items-center justify-center">
-                              <Book className="w-6 h-6 text-white" />
+                    {studentClasses.map((cls: StudentClass) => {
+                      // Filter attendance records for this specific class
+                      const classAttendance = studentAttendance?.filter(
+                        (record: any) => record.class_id === cls.id
+                      ) || [];
+                      
+                      // Calculate attendance stats for this class
+                      const totalClasses = classAttendance.length;
+                      const presentClasses = classAttendance.filter(
+                        (record: any) => record.status === 'present'
+                      ).length;
+                      
+                      const attendanceRate = totalClasses > 0 
+                        ? Math.round((presentClasses / totalClasses) * 100) 
+                        : 0;
+
+                      return (
+                        <div key={cls.id} className="border border-slate-200 rounded-lg p-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-4">
+                              <div className="w-12 h-12 bg-ustp-navy rounded-lg flex items-center justify-center">
+                                <Book className="w-6 h-6 text-white" />
+                              </div>
+                              <div>
+                                <p className="font-medium text-slate-900">
+                                  {cls.code} - {cls.name}
+                                </p>
+                                <p className="text-sm text-slate-500">
+                                  {cls.teacher_name} • {cls.schedule}
+                                </p>
+                              </div>
                             </div>
-                            <div>
-                              <p className="font-medium text-slate-900">
-                                {cls.code} - {cls.name}
+                            <div className="text-right">
+                              <p className={`text-lg font-semibold ${getAttendanceColor(attendanceRate)}`}>
+                                {attendanceRate}%
                               </p>
                               <p className="text-sm text-slate-500">
-                                {cls.teacher_name} • {cls.schedule}
+                                {presentClasses}/{totalClasses} present
                               </p>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <p className={`text-lg font-semibold ${getAttendanceColor(mockAttendanceData[cls.id]?.attendanceRate || 0)}`}>
-                              {mockAttendanceData[cls.id]?.attendanceRate || 0}%
-                            </p>
-                            <p className="text-sm text-slate-500">
-                              {mockAttendanceData[cls.id]?.present || 0}/{mockAttendanceData[cls.id]?.total || 0} present
-                            </p>
+                          <div className="mt-4">
+                            <div className="flex items-center justify-between text-sm text-slate-600 mb-2">
+                              <span>Attendance Progress</span>
+                              <span>{presentClasses}/{totalClasses} classes</span>
+                            </div>
+                            <Progress value={attendanceRate} className="h-2" />
                           </div>
                         </div>
-                        <div className="mt-4">
-                          <div className="flex items-center justify-between text-sm text-slate-600 mb-2">
-                            <span>Attendance Progress</span>
-                            <span>{mockAttendanceData[cls.id]?.present || 0}/{mockAttendanceData[cls.id]?.total || 0} classes</span>
-                          </div>
-                          <Progress value={mockAttendanceData[cls.id]?.attendanceRate || 0} className="h-2" />
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </TabsContent>
@@ -359,7 +389,7 @@ export default function StudentDashboard() {
                   
                   {consultations && consultations.length > 0 ? (
                     <div className="space-y-4">
-                      {consultations.map((consultation) => (
+                      {consultations.map((consultation: Consultation) => (
                         <div key={consultation.id} className="border border-slate-200 rounded-lg p-4">
                           <div className="flex items-center justify-between mb-2">
                             <div className="flex items-center space-x-3">
